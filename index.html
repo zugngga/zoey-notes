@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>내 노트</title>
+<style>
+  :root{
+    --bg:#faf9f7; --surface:#ffffff; --surface2:#f1efe9; --text:#22201d;
+    --muted:#6f6a61; --border:#e3ded3; --accent:#8a6d3b; --accent-bg:#f3ead9;
+    --good:#2e7d4f; --bad:#b03a2e; --radius:14px;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#171512; --surface:#211e1a; --surface2:#2a2621; --text:#ece7dd;
+      --muted:#a39a8b; --border:#38322a; --accent:#d9b878; --accent-bg:#332b1d;
+      --good:#6fce97; --bad:#f0937f;
+    }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;
+    line-height:1.55;-webkit-text-size-adjust:100%}
+  .wrap{max-width:760px;margin:0 auto;padding:20px 16px 64px}
+  h1{font-size:22px;margin:8px 0 2px}
+  h2{font-size:17px;margin:26px 0 10px}
+  h3{font-size:15px;margin:0 0 4px}
+  .muted{color:var(--muted);font-size:13px}
+  .card{background:var(--surface);border:1px solid var(--border);
+    border-radius:var(--radius);padding:16px;margin:12px 0}
+  .tabs{display:flex;gap:8px;margin:18px 0 6px;flex-wrap:wrap}
+  .tabs button,.btn{appearance:none;border:1px solid var(--border);
+    background:var(--surface);color:var(--text);border-radius:999px;
+    padding:9px 16px;font-size:15px;cursor:pointer}
+  .tabs button[aria-selected="true"]{background:var(--accent-bg);
+    border-color:var(--accent);color:var(--accent);font-weight:700}
+  .btn.small{padding:5px 12px;font-size:13px}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+  @media (prefers-color-scheme: dark){.btn.primary{color:#1d180f}}
+  .item{border-top:1px dashed var(--border);padding:12px 0}
+  .item:first-of-type{border-top:none}
+  .label{font-size:12px;font-weight:700;color:var(--accent);
+    letter-spacing:.04em;margin:10px 0 2px}
+  .label:first-child{margin-top:0}
+  p{margin:2px 0;white-space:pre-wrap;word-break:break-word}
+  .badge{display:inline-block;font-size:12px;border:1px solid var(--border);
+    border-radius:999px;padding:1px 9px;color:var(--muted);margin-left:6px;vertical-align:2px}
+  .badge.done{color:var(--good);border-color:var(--good)}
+  .row{display:flex;justify-content:space-between;gap:12px;align-items:baseline;flex-wrap:wrap}
+  .checks{display:flex;flex-wrap:wrap;gap:6px 14px;margin:8px 0}
+  .check{font-size:14px;color:var(--muted)}
+  .check.on{color:var(--text)}
+  .check .mark{font-weight:700}
+  .check.on .mark{color:var(--good)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+  .stat{background:var(--surface2);border-radius:var(--radius);padding:12px}
+  .stat .num{font-size:22px;font-weight:800}
+  .stat .cap{font-size:13px;color:var(--muted)}
+  #gate{max-width:400px;margin:12vh auto 0;padding:0 16px}
+  #gate .card{padding:24px}
+  #gate input{width:100%;font-size:17px;padding:12px;border-radius:10px;
+    border:1px solid var(--border);background:var(--bg);color:var(--text);margin:12px 0}
+  #gate button{width:100%;padding:13px;font-size:16px}
+  #error{color:var(--bad);font-size:14px;min-height:1.4em;margin:6px 0 0}
+  .hidden{display:none!important}
+  .toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}
+  .pattern-frame{font-size:17px;font-weight:700}
+</style>
+</head>
+<body>
+
+<div id="gate">
+  <div class="card">
+    <h1>내 노트</h1>
+    <p class="muted">전화영어 복습노트와 영어·습관 트래커입니다. 비밀번호를 입력하면 이 기기에서만 복호화해서 보여줍니다.</p>
+    <input id="passphrase" type="password" autocomplete="current-password"
+           placeholder="비밀번호" aria-label="비밀번호">
+    <button id="unlock" class="btn primary" type="button">열기</button>
+    <p id="error" role="alert"></p>
+  </div>
+</div>
+
+<main id="app" class="wrap hidden">
+  <h1>내 노트</h1>
+  <p class="muted" id="generated"></p>
+  <div class="tabs" role="tablist">
+    <button id="tab-notes" role="tab" aria-selected="true" type="button">전화영어 복습노트</button>
+    <button id="tab-tracker" role="tab" aria-selected="false" type="button">영어·습관 트래커</button>
+  </div>
+  <section id="panel-notes"></section>
+  <section id="panel-tracker" class="hidden"></section>
+</main>
+
+<script>
+"use strict";
+/* Crypto parameters — must match encrypt.py exactly:
+   PBKDF2-HMAC-SHA256, 310000 iterations, AES-GCM 256,
+   ciphertext_b64 = ciphertext||tag (WebCrypto layout). */
+const EXPECTED = { iterations: 310000 };
+
+const $ = (id) => document.getElementById(id);
+const b64ToBytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text != null) node.textContent = String(text);
+  return node;
+}
+const str = (v) => (v == null ? "" : String(v));
+const has = (v) => v != null && String(v).trim() !== "";
+
+async function decryptData(enc, passphrase) {
+  if (!enc || enc.version !== 1 || !enc.kdf || !enc.cipher) throw new Error("format");
+  const iterations = Number(enc.kdf.iterations);
+  if (enc.kdf.name !== "PBKDF2" || enc.kdf.hash !== "SHA-256" ||
+      iterations !== EXPECTED.iterations || enc.cipher.name !== "AES-GCM") {
+    throw new Error("format");
+  }
+  const keyMaterial = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(passphrase), "PBKDF2", false, ["deriveKey"]);
+  const key = await crypto.subtle.deriveKey(
+    { name: "PBKDF2", hash: "SHA-256", iterations,
+      salt: b64ToBytes(enc.kdf.salt_b64) },
+    keyMaterial,
+    { name: "AES-GCM", length: 256 },
+    false, ["decrypt"]);
+  const plain = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: b64ToBytes(enc.cipher.iv_b64) },
+    key, b64ToBytes(enc.ciphertext_b64));
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+
+/* ---------- 전화영어 복습노트 ---------- */
+let speakMode = false;
+const revealed = new Set();
+
+function renderNotes(data) {
+  const panel = $("panel-notes");
+  panel.replaceChildren();
+
+  const toolbar = el("div", "toolbar");
+  const toggle = el("button", "btn small",
+    speakMode ? "말해보기 모드 끄기" : "말해보기 모드 켜기");
+  toggle.type = "button";
+  toggle.addEventListener("click", () => {
+    speakMode = !speakMode;
+    if (!speakMode) revealed.clear();
+    renderNotes(data);
+  });
+  toolbar.append(toggle);
+  if (speakMode) {
+    toolbar.append(el("span", "muted",
+      "한국어 문장만 보입니다. 영어로 말해본 뒤 정답 보기를 누르세요."));
+  }
+  panel.append(toolbar);
+
+  const sessions = Array.isArray(data.sessions) ? [...data.sessions] : [];
+  sessions.sort((a, b) => str(b.date).localeCompare(str(a.date)));
+
+  panel.append(el("h2", null, "세션"));
+  if (!sessions.length) panel.append(el("p", "muted", "아직 세션이 없어요."));
+  sessions.forEach((session, si) => {
+    const card = el("div", "card");
+    const head = el("div", "row");
+    head.append(el("h3", null, str(session.title) || "세션"));
+    head.append(el("span", "muted", str(session.date)));
+    card.append(head);
+    if (has(session.memo)) card.append(el("p", "muted", session.memo));
+
+    const items = Array.isArray(session.items) ? session.items : [];
+    items.forEach((item, ii) => {
+      const key = si + ":" + ii;
+      const box = el("div", "item");
+      if (speakMode && !revealed.has(key)) {
+        box.append(el("div", "label", "한국어"));
+        box.append(el("p", null, str(item.korean)));
+        const reveal = el("button", "btn small", "정답 보기");
+        reveal.type = "button";
+        reveal.addEventListener("click", () => { revealed.add(key); renderNotes(data); });
+        box.append(reveal);
+      } else {
+        if (has(item.question)) {
+          box.append(el("div", "label", "질문"));
+          box.append(el("p", null, item.question));
+        }
+        if (has(item.mySentence)) {
+          box.append(el("div", "label", "내 문장"));
+          box.append(el("p", null, item.mySentence));
+        }
+        if (has(item.corrected)) {
+          const lab = el("div", "label", "교정 문장");
+          if (item.reviewed) lab.append(el("span", "badge done", "복습 완료"));
+          box.append(lab);
+          box.append(el("p", null, item.corrected));
+        }
+        if (has(item.korean)) {
+          box.append(el("div", "label", "한국어 뜻"));
+          box.append(el("p", null, item.korean));
+        }
+      }
+      card.append(box);
+    });
+    panel.append(card);
+  });
+
+  const patterns = Array.isArray(data.patterns) ? data.patterns : [];
+  panel.append(el("h2", null, "패턴"));
+  if (!patterns.length) panel.append(el("p", "muted", "아직 패턴이 없어요."));
+  patterns.forEach((p) => {
+    const card = el("div", "card");
+    const head = el("div", "row");
+    const frame = el("span", "pattern-frame", str(p.pattern));
+    if (p.memorized) frame.append(el("span", "badge done", "외웠어요"));
+    head.append(frame);
+    if (has(p.sourceDate)) head.append(el("span", "muted", p.sourceDate));
+    card.append(head);
+    if (has(p.meaning)) card.append(el("p", null, p.meaning));
+    if (has(p.example)) {
+      card.append(el("div", "label", "예문"));
+      card.append(el("p", null, p.example));
+    }
+    if (has(p.note)) card.append(el("p", "muted", p.note));
+    panel.append(card);
+  });
+}
+
+/* ---------- 영어·습관 트래커 ---------- */
+function check(label, on) {
+  const span = el("span", "check" + (on ? " on" : ""));
+  span.append(el("span", "mark", on ? "✓ " : "· "));
+  span.append(document.createTextNode(label));
+  return span;
+}
+
+function renderTracker(data) {
+  const panel = $("panel-tracker");
+  panel.replaceChildren();
+  const logs = (Array.isArray(data.logs) ? [...data.logs] : [])
+    .sort((a, b) => str(b.date).localeCompare(str(a.date)));
+
+  panel.append(el("h2", null, "최근 7일 요약"));
+  const week = logs.slice(0, 7);
+  const count = (fn) => week.filter(fn).length;
+  const stats = [
+    ["영어 세션", count((l) =>
+      l.englishMorning || l.englishPodcast || l.englishEvening) + "일"],
+    ["운동", count((l) => l.exerciseDone) + "일"],
+    ["운동 시간", week.reduce((s, l) => s + (Number(l.exerciseMinutes) || 0), 0) + "분"],
+    ["소모 칼로리", week.reduce((s, l) => s + (Number(l.exerciseCalories) || 0), 0) + "kcal"],
+    ["매트 루틴", count((l) => l.sleepMat) + "일"],
+    ["샤워", count((l) => l.sleepShower) + "일"],
+  ];
+  const grid = el("div", "grid");
+  stats.forEach(([cap, num]) => {
+    const box = el("div", "stat");
+    box.append(el("div", "num", num));
+    box.append(el("div", "cap", cap));
+    grid.append(box);
+  });
+  panel.append(grid);
+
+  panel.append(el("h2", null, "날짜별 기록"));
+  if (!logs.length) panel.append(el("p", "muted", "아직 기록이 없어요."));
+  logs.forEach((log) => {
+    const card = el("div", "card");
+    const head = el("div", "row");
+    head.append(el("h3", null, str(log.date)));
+    if (has(log.bedtime)) head.append(el("span", "muted", "취침 " + log.bedtime));
+    card.append(head);
+
+    const english = el("div", "checks");
+    english.append(check("아침 영어", !!log.englishMorning));
+    english.append(check("출근길 리스닝", !!log.englishPodcast));
+    english.append(check("저녁 영어", !!log.englishEvening));
+    card.append(english);
+    if (has(log.englishNote)) card.append(el("p", "muted", log.englishNote));
+
+    const exerciseBits = [];
+    if (has(log.exerciseType)) exerciseBits.push(str(log.exerciseType));
+    if (log.exerciseMinutes != null && log.exerciseMinutes !== "")
+      exerciseBits.push(log.exerciseMinutes + "분");
+    if (log.exerciseCalories != null && log.exerciseCalories !== "")
+      exerciseBits.push(log.exerciseCalories + "kcal");
+    const exercise = el("div", "checks");
+    exercise.append(check(
+      "운동" + (exerciseBits.length ? " · " + exerciseBits.join(" · ") : ""),
+      !!log.exerciseDone));
+    card.append(exercise);
+    if (has(log.exerciseNote)) card.append(el("p", "muted", log.exerciseNote));
+
+    const sleep = el("div", "checks");
+    sleep.append(check("매트", !!log.sleepMat));
+    sleep.append(check("샤워", !!log.sleepShower));
+    sleep.append(check("폰 침대 밖에", !!log.sleepPhoneOut));
+    sleep.append(check("야식 없음", !!log.sleepNoSnack));
+    card.append(sleep);
+
+    if (has(log.memo)) card.append(el("p", null, log.memo));
+    panel.append(card);
+  });
+}
+
+/* ---------- gate ---------- */
+let encCache = null;
+async function loadEnc() {
+  if (encCache) return encCache;
+  const res = await fetch("data.enc.json", { cache: "no-store" });
+  if (!res.ok) throw new Error("fetch");
+  encCache = await res.json();
+  return encCache;
+}
+
+async function unlock() {
+  const error = $("error");
+  const button = $("unlock");
+  error.textContent = "";
+  button.disabled = true;
+  button.textContent = "여는 중…";
+  try {
+    const data = await decryptData(await loadEnc(), $("passphrase").value);
+    $("passphrase").value = "";
+    $("gate").classList.add("hidden");
+    $("app").classList.remove("hidden");
+    $("generated").textContent = has(data.generated_at)
+      ? "마지막 업데이트: " + data.generated_at : "";
+    renderNotes(data);
+    renderTracker(data);
+  } catch (e) {
+    error.textContent = (e && e.message === "fetch")
+      ? "데이터 파일을 불러오지 못했어요. 잠시 뒤 다시 시도해주세요."
+      : "비밀번호가 맞지 않아요. 다시 확인해주세요.";
+  } finally {
+    button.disabled = false;
+    button.textContent = "열기";
+  }
+}
+
+$("unlock").addEventListener("click", unlock);
+$("passphrase").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") unlock();
+});
+
+function selectTab(which) {
+  const notes = which === "notes";
+  $("tab-notes").setAttribute("aria-selected", String(notes));
+  $("tab-tracker").setAttribute("aria-selected", String(!notes));
+  $("panel-notes").classList.toggle("hidden", !notes);
+  $("panel-tracker").classList.toggle("hidden", notes);
+}
+$("tab-notes").addEventListener("click", () => selectTab("notes"));
+$("tab-tracker").addEventListener("click", () => selectTab("tracker"));
+</script>
+</body>
+</html>

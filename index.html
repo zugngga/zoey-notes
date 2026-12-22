@@ -224,6 +224,38 @@ function renderNotes(data) {
     if (has(p.note)) card.append(el("p", "muted", p.note));
     panel.append(card);
   });
+
+  const episodes = (Array.isArray(data.episodes) ? [...data.episodes] : [])
+    .sort((a, b) => str(b.date).localeCompare(str(a.date)));
+  panel.append(el("h2", null, "리스닝"));
+  if (!episodes.length) {
+    panel.append(el("p", "muted", "아직 리스닝 에피소드가 없어요."));
+  } else {
+    panel.append(el("p", "muted",
+      "스크립트만 보여요. 오디오 재생은 복습노트 앱에서 할 수 있어요."));
+  }
+  episodes.forEach((ep) => {
+    const card = el("div", "card");
+    const head = el("div", "row");
+    head.append(el("h3", null, str(ep.title) || "리스닝 에피소드"));
+    head.append(el("span", "muted", str(ep.date)));
+    card.append(head);
+    const secs = Number(ep.durationSeconds ?? ep.duration);
+    if (Number.isFinite(secs) && secs > 0) {
+      const m = Math.floor(secs / 60);
+      const s = Math.round(secs % 60);
+      card.append(el("p", "muted", m + "분 " + String(s).padStart(2, "0") + "초"));
+    }
+    if (has(ep.script)) {
+      const details = document.createElement("details");
+      details.append(el("summary", null, "스크립트 보기"));
+      str(ep.script).split(/\n{2,}/).forEach((para) => {
+        if (para.trim()) details.append(el("p", null, para.trim()));
+      });
+      card.append(details);
+    }
+    panel.append(card);
+  });
 }
 
 /* ---------- 영어·습관 트래커 ---------- */
